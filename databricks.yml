@@ -1,0 +1,47 @@
+# The bundle: everything this project needs in Databricks, described as code.
+bundle:
+  name: care_insights
+
+include:
+  - resources/*.yml
+
+sync:
+  exclude: [".git/**", "**/__pycache__/**", ".venv/**"]
+
+variables:
+  catalog:
+    description: Unity Catalog catalog. Free Edition gives you one called "workspace".
+    default: workspace
+  schema_prefix:
+    description: Prefix that keeps dev and prod schemas apart.
+  reader_group:
+    description: Who may read the gold layer.
+    default: account users
+  schedule_status:
+    description: PAUSED or UNPAUSED.
+    default: PAUSED
+  embedding_endpoint:
+    description: Endpoint that turns text into vectors.
+    default: databricks-gte-large-en
+  chat_endpoint:
+    description: Chat model for the RAG answers. Change it if your workspace does not offer this one.
+    default: databricks-meta-llama-3-1-8b-instruct
+  search_endpoint:
+    description: AI Search endpoint. Free Edition allows one, so dev and prod share it.
+    default: care_search
+
+targets:
+  dev:
+    mode: development
+    default: true
+    variables:
+      schema_prefix: care_dev
+
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      schema_prefix: care_prod
+      # Set to UNPAUSED when you want the daily schedule to run.
+      schedule_status: PAUSED

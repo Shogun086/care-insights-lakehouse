@@ -1,0 +1,89 @@
+# Each notebook task receives its job's parameters automatically.
+resources:
+  jobs:
+    daily_pipeline:
+      name: care_daily_pipeline
+      description: Ingest, validate, build features, score new discharges, sync the search index
+      max_concurrent_runs: 1
+      timeout_seconds: 7200
+      schedule:
+        quartz_cron_expression: "0 30 5 * * ?"
+        timezone_id: Asia/Kolkata
+        pause_status: ${var.schedule_status}
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: bronze, default: "${resources.schemas.bronze.name}"}
+        - {name: silver, default: "${resources.schemas.silver.name}"}
+        - {name: gold, default: "${resources.schemas.gold.name}"}
+        - {name: batch, default: "1"}
+        - {name: max_quarantine_pct, default: "5"}
+        - {name: embedding_endpoint, default: "${var.embedding_endpoint}"}
+        - {name: search_endpoint, default: "${var.search_endpoint}"}
+      tasks:
+        - task_key: generate_source_files
+          notebook_task: {notebook_path: ../notebooks/01_generate_source_files.py}
+        - task_key: ingest_bronze
+          depends_on: [{task_key: generate_source_files}]
+          max_retries: 2
+          min_retry_interval_millis: 60000
+          notebook_task: {notebook_path: ../notebooks/02_ingest_bronze.py}
+        - task_key: build_silver
+          depends_on: [{task_key: ingest_bronze}]
+          max_retries: 1
+          notebook_task: {notebook_path: ../notebooks/03_build_silver.py}
+        - task_key: quality_gate
+          depends_on: [{task_key: build_silver}]
+          condition_task:
+            op: EQUAL_TO
+            left: "{{tasks.build_silver.values.quality_ok}}"
+            right: "true"
+        - task_key: quality_failed
+          depends_on: [{task_key: quality_gate, outcome: "false"}]
+          notebook_task: {notebook_path: ../notebooks/99_quality_failed.py}
+        - task_key: build_features
+          depends_on: [{task_key: quality_gate, outcome: "true"}]
+          max_retries: 1
+          notebook_task: {notebook_path: ../notebooks/04_build_features.py}
+        - task_key: score_batch
+          depends_on: [{task_key: build_features}]
+          max_retries: 1
+          notebook_task: {notebook_path: ../notebooks/06_score_batch.py}
+        - task_key: apply_governance
+          depends_on: [{task_key: score_batch}]
+          notebook_task: {notebook_path: ../notebooks/07_apply_governance.py}
+        - task_key: sync_search_index
+          depends_on: [{task_key: quality_gate, outcome: "true"}]
+          max_retries: 1
+          notebook_task: {notebook_path: ../notebooks/08_sync_search_index.py}
+
+    train_model:
+      name: care_train_model
+      description: Build a point-in-time training set, train, compare with the current champion
+      max_concurrent_runs: 1
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: bronze, default: "${resources.schemas.bronze.name}"}
+        - {name: silver, default: "${resources.schemas.silver.name}"}
+        - {name: gold, default: "${resources.schemas.gold.name}"}
+      tasks:
+        - task_key: train
+          notebook_task: {notebook_path: ../notebooks/05_train_model.py}
+
+    evaluate_rag:
+      name: care_evaluate_rag
+      description: Run the question set, trace every request, sort failures by cause
+      max_concurrent_runs: 1
+      parameters:
+        - {name: catalog, default: "${var.catalog}"}
+        - {name: bronze, default: "${resources.schemas.bronze.name}"}
+        - {name: silver, default: "${resources.schemas.silver.name}"}
+        - {name: gold, default: "${resources.schemas.gold.name}"}
+        - {name: search_endpoint, default: "${var.search_endpoint}"}
+        - {name: chat_endpoint, default: "${var.chat_endpoint}"}
+        - {name: top_k, default: "5"}
+        - {name: query_type, default: "HYBRID"}
+        - {name: fault, default: "none"}
+        - {name: use_judges, default: "false"}
+      tasks:
+        - task_key: evaluate
+          notebook_task: {notebook_path: ../notebooks/09_evaluate_rag.py}

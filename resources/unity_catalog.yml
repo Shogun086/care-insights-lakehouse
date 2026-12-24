@@ -1,0 +1,27 @@
+# Schemas, landing volume and grants.
+# Only gold is open to readers. Bronze and silver hold patient-level data and stay private.
+resources:
+  schemas:
+    bronze:
+      catalog_name: ${var.catalog}
+      name: ${var.schema_prefix}_bronze
+      comment: Raw data exactly as it arrived
+    silver:
+      catalog_name: ${var.catalog}
+      name: ${var.schema_prefix}_silver
+      comment: Clean patient-level data, features and scores. Restricted.
+    gold:
+      catalog_name: ${var.catalog}
+      name: ${var.schema_prefix}_gold
+      comment: Secured views and summaries for consumers
+      grants:
+        - principal: ${var.reader_group}
+          privileges: [USE_SCHEMA, SELECT]
+
+  volumes:
+    landing:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.bronze.name}
+      name: landing
+      volume_type: MANAGED
+      comment: Source files and streaming checkpoints
